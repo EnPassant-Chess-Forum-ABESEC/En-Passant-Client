@@ -238,6 +238,31 @@ export default function EventRegistrationsTab({
     }
   };
 
+  const handleMarkPresemnt = async (reg) => {
+    try {
+      const isPresent = !reg.hasAttended;
+      const res = await fetchApiRef.current(
+        `/admin/events/registrations/${reg._id}/mark-present`,
+        {
+          method: "PATCH",
+          body: { hasAttended: isPresent },
+        },
+      );
+      if (res?.success) {
+        toast.success(isPresent ? "Present marked!" : "Error marking present!");
+        setRegistrations((prev) =>
+          prev.map((r) =>
+            r._id === reg._id ? { ...r, hasAttended: isPresent } : r,
+          ),
+        );
+      } else {
+        toast.error(res?.message || "Failed to update mark present ");
+      }
+    } catch (err) {
+      toast.error("Error marking present : " + err.message);
+    }
+  };
+
   const availableSections = useMemo(() => {
     const map = new Map();
 
@@ -679,6 +704,7 @@ export default function EventRegistrationsTab({
                   <th className="py-3 px-4">Mode / Team</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Registered</th>
+                  <th className="py-3 px-4 text-right">Attendence</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -872,6 +898,27 @@ export default function EventRegistrationsTab({
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-xs font-semibold font-mono capitalize">
+                            {reg.hasAttended ? "True" : "False"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleMarkPresemnt(reg);
+                            }}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors ${
+                              reg.hasAttended
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                                : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
+                            }`}
+                            title="Click to mark attendence"
+                          >
+                            Mark Present
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(reg)}
@@ -920,12 +967,12 @@ export default function EventRegistrationsTab({
                           </span>
                         )}
                       </div>
-                        {chessHandle && (
-                          <span className="text-xs text-blue-600 dark:text-blue-400 font-mono font-medium block mt-0.5">
-                            @{chessHandle}
-                          </span>
-                        )}
-                      </div>
+                      {chessHandle && (
+                        <span className="text-xs text-blue-600 dark:text-blue-400 font-mono font-medium block mt-0.5">
+                          @{chessHandle}
+                        </span>
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
