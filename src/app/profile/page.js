@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useApi } from "@/lib/api";
+import { requestAndDownloadCertificate } from "@/lib/certificates";
 import { UserProfile, useUser } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
@@ -33,6 +34,10 @@ export default function ProfilePage() {
 
   const [profile, setProfile] = useState(null);
   const [myApplication, setMyApplication] = useState(null);
+  const [certificates, setCertificates] = useState([]);
+  const [certNameInputs, setCertNameInputs] = useState({});
+  const [downloadingRegId, setDownloadingRegId] = useState(null);
+  const [certButtonLabel, setCertButtonLabel] = useState("Preparing...");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -89,16 +94,57 @@ export default function ProfilePage() {
   const loadProfile = async () => {
     try {
       setLoading(true);
-      const [data, appRes] = await Promise.all([
+      const [data, appRes, certRes] = await Promise.all([
         fetchApi("/users/me"),
         fetchApi("/recruitment/my-application").catch(() => null),
+        fetchApi("/certificates/my").catch(() => null),
       ]);
       if (data.success) setProfile(data.user);
       if (appRes?.myApplication) setMyApplication(appRes.myApplication);
+      if (certRes?.success && Array.isArray(certRes.certificates)) {
+        setCertificates(certRes.certificates);
+        const initialInputs = {};
+        certRes.certificates.forEach((c) => {
+          const regKey = String(c.registrationId);
+          initialInputs[regKey] = c.participantName || data?.user?.userName || "";
+        });
+        setCertNameInputs(initialInputs);
+      }
     } catch (err) {
       toast.error(err.message || "Failed to load profile");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDownloadCertificate = async (cert) => {
+    const regKey = String(cert.registrationId);
+    const chosenName = certNameInputs[regKey] ?? cert.participantName ?? "";
+
+    try {
+      setDownloadingRegId(regKey);
+      setCertButtonLabel("Preparing...");
+
+      const updatedCert = await requestAndDownloadCertificate({
+        fetchApi,
+        registrationId: regKey,
+        name: chosenName,
+        onStatusChange: (statusText) => setCertButtonLabel(statusText),
+      });
+
+      if (updatedCert) {
+        setCertificates((prev) =>
+          prev.map((item) =>
+            String(item.registrationId) === regKey
+              ? { ...item, ...updatedCert }
+              : item,
+          ),
+        );
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to download certificate");
+    } finally {
+      setDownloadingRegId(null);
     }
   };
 
@@ -206,12 +252,29 @@ export default function ProfilePage() {
                     <Trophy size={14} /> Leaderboard
                   </Link>
                 </div>
-                <Link
-                  href="/events"
-                  className="flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold tracking-wider uppercase bg-[#c21818]/90 text-white hover:bg-[#c21818] rounded-lg transition-all shadow-[0_0_15px_rgba(194,24,24,0.3)] w-full"
-                >
-                  Events
-                </Link>
+                <div className="flex flex-wrap items-center gap-3 w-full">
+                  <Link
+                    href="/events"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold tracking-wider uppercase bg-[#c21818]/90 text-white hover:bg-[#c21818] rounded-lg transition-all shadow-[0_0_15px_rgba(194,24,24,0.3)]"
+                  >
+                    Events
+                  </Link>
+                  {certificates.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        document
+                          .getElementById("e-certificates")
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="flex-1 flex items-center justify-center px-4 py-2 text-xs font-semibold tracking-wider uppercase border border-[#c21818]/50 bg-[#c21818]/15 text-white hover:bg-[#c21818]/30 rounded-lg transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      {certificates.length === 1
+                        ? "E-Certificate"
+                        : `E-Certificates (${certificates.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
             </motion.div>
 
@@ -432,6 +495,82 @@ export default function ProfilePage() {
                 </div>
               </motion.div>
             </div>
+
+            <motion.div
+              id="e-certificates"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                delay: 0.22,
+                duration: 0.5,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="rounded-2xl border border-white/10 bg-white/[0.02] backdrop-blur-md p-6"
+            >
+              <h2 className="text-s font-normal font-pezula tracking-[0.1em] uppercase text-white/70 mb-4">
+                E-Certificates
+              </h2>
+              {certificates.length > 0 ? (
+                <div className="divide-y divide-white/5 border-t border-white/5">
+                  {certificates.map((cert) => {
+                    const regKey = String(cert.registrationId);
+                    const isBusy = downloadingRegId === regKey;
+
+                    return (
+                      <div
+                        key={regKey}
+                        className="py-4 last:pb-0 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white truncate">
+                            {cert.eventId?.title || "En-Passant Event"}
+                          </p>
+                          <p className="text-xs text-white/45 uppercase tracking-wider mt-0.5">
+                            {cert.section} Section &bull; {cert.bracket} Bracket
+                          </p>
+                        </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
+                          <input
+                            type="text"
+                            value={certNameInputs[regKey] ?? ""}
+                            onChange={(e) =>
+                              setCertNameInputs((prev) => ({
+                                ...prev,
+                                [regKey]: e.target.value,
+                              }))
+                            }
+                            placeholder="Name on certificate"
+                            maxLength={80}
+                            className="w-full sm:w-56 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#c21818]/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDownloadCertificate(cert)}
+                            className="px-4 py-2 text-xs font-semibold uppercase tracking-wider bg-[#c21818]/90 hover:bg-[#c21818] text-white rounded-lg transition-colors disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            {isBusy ? certButtonLabel : "Download Certificate"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="pt-4 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <p className="text-sm text-white/50">
+                    No E-Certificates issued yet. Your participation certificates
+                    will appear here once attendance is verified.
+                  </p>
+                  <Link
+                    href="/events"
+                    className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold uppercase tracking-wider border border-white/10 text-white/80 hover:text-white hover:bg-white/5 rounded-lg transition-colors shrink-0 self-start sm:self-auto"
+                  >
+                    Browse Events
+                  </Link>
+                </div>
+              )}
+            </motion.div>
           </motion.div>
         )}
       </div>

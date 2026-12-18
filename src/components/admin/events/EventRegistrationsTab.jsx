@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Mail,
   Phone,
+  Award,
 } from "lucide-react";
 import AdminSearchBar from "../AdminSearchBar";
 import {
@@ -87,6 +88,8 @@ export default function EventRegistrationsTab({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isGeneratingCerts, setIsGeneratingCerts] = useState(false);
+  const [togglingAttendanceId, setTogglingAttendanceId] = useState(null);
 
   const loadRegistrations = useCallback(async () => {
     if (!eventId) return;
@@ -184,6 +187,30 @@ export default function EventRegistrationsTab({
     }
   };
 
+  const handleGenerateCertificates = async (forceRegenerate = false) => {
+    if (!eventId) return;
+    try {
+      setIsGeneratingCerts(true);
+      const res = await fetchApiRef.current(`/certificates/generate`, {
+        method: "POST",
+        body: { eventId, forceRegenerate },
+      });
+      if (res?.success) {
+        toast.success(
+          res.enqueued > 0
+            ? `Queued ${res.enqueued} E-Certificate(s) for attended participants.`
+            : "All attended participants already have generated E-Certificates.",
+        );
+      } else {
+        toast.error(res?.message || "Failed to queue certificates");
+      }
+    } catch (err) {
+      toast.error("Failed to generate certificates: " + err.message);
+    } finally {
+      setIsGeneratingCerts(false);
+    }
+  };
+
   const handleDeleteRegistration = async () => {
     if (!deleteTarget?._id) return;
     try {
@@ -238,28 +265,41 @@ export default function EventRegistrationsTab({
     }
   };
 
-  const handleMarkPresemnt = async (reg) => {
+  const handleToggleAttendance = async (reg) => {
+    if (togglingAttendanceId === reg._id) return;
+
+    const nextAttended = !reg.hasAttended;
+    setTogglingAttendanceId(reg._id);
+
     try {
-      const isPresent = !reg.hasAttended;
       const res = await fetchApiRef.current(
         `/admin/events/registrations/${reg._id}/mark-present`,
         {
           method: "PATCH",
-          body: { hasAttended: isPresent },
+          body: { hasAttended: nextAttended },
         },
       );
       if (res?.success) {
-        toast.success(isPresent ? "Present marked!" : "Error marking present!");
+        const updatedAttended =
+          res.registration?.hasAttended ?? nextAttended;
+        toast.success(
+          res.message ||
+            (updatedAttended
+              ? "Participant marked present"
+              : "Participant marked absent"),
+        );
         setRegistrations((prev) =>
           prev.map((r) =>
-            r._id === reg._id ? { ...r, hasAttended: isPresent } : r,
+            r._id === reg._id ? { ...r, hasAttended: updatedAttended } : r,
           ),
         );
       } else {
-        toast.error(res?.message || "Failed to update mark present ");
+        toast.error(res?.message || "Failed to update attendance");
       }
     } catch (err) {
-      toast.error("Error marking present : " + err.message);
+      toast.error("Error updating attendance: " + err.message);
+    } finally {
+      setTogglingAttendanceId(null);
     }
   };
 
@@ -577,19 +617,45 @@ export default function EventRegistrationsTab({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportSheet}
-          disabled={isExporting}
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          {isExporting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-          )}
-          <span>Export to Sheet</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => handleGenerateCertificates(false)}
+            disabled={isGeneratingCerts}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {isGeneratingCerts ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Award className="w-3.5 h-3.5" />
+            )}
+            <span>Generate E-Certs</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleGenerateCertificates(true)}
+            disabled={isGeneratingCerts}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 transition-colors disabled:opacity-50 cursor-pointer"
+            title="Re-render E-Certificates for all attended participants"
+          >
+            <span>Regenerate All</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportSheet}
+            disabled={isExporting}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {isExporting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+            )}
+            <span>Export to Sheet</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -704,7 +770,7 @@ export default function EventRegistrationsTab({
                   <th className="py-3 px-4">Mode / Team</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Registered</th>
-                  <th className="py-3 px-4 text-right">Attendence</th>
+                  <th className="py-3 px-4">Attendance</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -897,26 +963,31 @@ export default function EventRegistrationsTab({
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex flex-col items-start gap-1">
-                          <span className="text-xs font-semibold font-mono capitalize">
-                            {reg.hasAttended ? "True" : "False"}
+                      <td className="py-3.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAttendance(reg)}
+                          disabled={togglingAttendanceId === reg._id}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                            reg.hasAttended
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                              : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
+                          }`}
+                          title={
+                            reg.hasAttended
+                              ? "Click to mark participant absent"
+                              : "Click to mark participant present"
+                          }
+                        >
+                          {togglingAttendanceId === reg._id ? (
+                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                          ) : reg.hasAttended ? (
+                            <Check className="w-2.5 h-2.5 text-emerald-500" />
+                          ) : null}
+                          <span>
+                            {reg.hasAttended ? "Present" : "Mark Present"}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleMarkPresemnt(reg);
-                            }}
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors ${
-                              reg.hasAttended
-                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
-                            }`}
-                            title="Click to mark attendence"
-                          >
-                            Mark Present
-                          </button>
-                        </div>
+                        </button>
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <button
@@ -990,19 +1061,6 @@ export default function EventRegistrationsTab({
 
                       <button
                         type="button"
-                        onClick={() => handleTogglePresence(reg)}
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors ${
-                          reg.isConfirmed
-                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                            : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
-                        }`}
-                        title="Click to toggle presence confirmation"
-                      >
-                        {reg.isConfirmed ? "Confirmed" : "Unconfirmed"}
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => setDeleteTarget(reg)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
                         title="Delete Registration"
@@ -1010,6 +1068,50 @@ export default function EventRegistrationsTab({
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePresence(reg)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors ${
+                        reg.isConfirmed
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      }`}
+                      title="Click to toggle presence confirmation"
+                    >
+                      {reg.isConfirmed && (
+                        <Check className="w-2.5 h-2.5 text-emerald-500" />
+                      )}
+                      <span>
+                        {reg.isConfirmed ? "Confirmed" : "Unconfirmed"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAttendance(reg)}
+                      disabled={togglingAttendanceId === reg._id}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                        reg.hasAttended
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
+                          : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700"
+                      }`}
+                      title={
+                        reg.hasAttended
+                          ? "Click to mark participant absent"
+                          : "Click to mark participant present"
+                      }
+                    >
+                      {togglingAttendanceId === reg._id ? (
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      ) : reg.hasAttended ? (
+                        <Check className="w-2.5 h-2.5 text-emerald-500" />
+                      ) : null}
+                      <span>
+                        {reg.hasAttended ? "Present" : "Mark Present"}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="flex flex-col gap-1 text-xs text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800/80">

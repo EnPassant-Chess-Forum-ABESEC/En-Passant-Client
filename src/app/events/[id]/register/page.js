@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { useApi } from "@/lib/api";
+import { requestAndDownloadCertificate } from "@/lib/certificates";
 import SpecularButton from "@/components/SpecularButton";
 import {
   AlertDialog,
@@ -193,6 +194,10 @@ export default function EventSoloRegistrationPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
+  const [myCertificate, setMyCertificate] = useState(null);
+  const [certNameInput, setCertNameInput] = useState(null);
+  const [downloadingCert, setDownloadingCert] = useState(false);
+  const [certStatusLabel, setCertStatusLabel] = useState("Preparing...");
 
   const isDraftLoadedRef = useRef(false);
   const draftStorageKey = useMemo(() => {
@@ -360,6 +365,28 @@ export default function EventSoloRegistrationPage() {
     }
 
     checkMyRegistration();
+  }, [event?._id, isSignedIn, authLoaded, fetchApi]);
+
+  useEffect(() => {
+    async function loadMyCertificate() {
+      if (!isSignedIn || !authLoaded || !event?._id) return;
+      try {
+        const res = await fetchApi(`/certificates/my?eventId=${event._id}`);
+        if (res?.success && res.certificates?.length > 0) {
+          const found = res.certificates[0];
+          setMyCertificate(found);
+          setCertNameInput((prev) =>
+            prev !== null ? prev : (found.participantName ?? null),
+          );
+        } else {
+          setMyCertificate(null);
+        }
+      } catch {
+        setMyCertificate(null);
+      }
+    }
+
+    loadMyCertificate();
   }, [event?._id, isSignedIn, authLoaded, fetchApi]);
 
   useEffect(() => {
@@ -714,6 +741,34 @@ export default function EventSoloRegistrationPage() {
     }
   };
 
+  const handleDownloadCertificate = async () => {
+    const regId = currentRegView?._id || myCertificate?.registrationId;
+    if (!regId) return;
+    const chosenName =
+      certNameInput ?? myCertificate?.participantName ?? userProfile?.userName ?? "";
+
+    try {
+      setDownloadingCert(true);
+      setCertStatusLabel("Preparing...");
+      const updated = await requestAndDownloadCertificate({
+        fetchApi,
+        registrationId: regId,
+        name: chosenName,
+        onStatusChange: (label) => setCertStatusLabel(label),
+      });
+      if (updated) {
+        setMyCertificate((prev) => ({ ...prev, ...updated }));
+        if (updated.participantName) {
+          setCertNameInput(updated.participantName);
+        }
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to download certificate.");
+    } finally {
+      setDownloadingCert(false);
+    }
+  };
+
   return (
     <section className="relative w-full min-h-[100dvh] lg:h-[100dvh] bg-[#050505] text-white font-sans flex flex-col justify-center items-center px-4 sm:px-6 md:px-8 pt-16 sm:pt-20 lg:pt-22 pb-6 lg:pb-8 select-none selection:bg-[#9b1a1a]/40">
       <div
@@ -999,6 +1054,42 @@ export default function EventSoloRegistrationPage() {
                           <span className="text-[9.5px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-white/5 text-white/40 border border-white/10 shrink-0">
                             Pending
                           </span>
+                        </div>
+                      )}
+
+                      {currentRegView?.hasAttended && (
+                        <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
+                          <div>
+                            <span className="text-xs font-semibold text-white/90 block uppercase tracking-wider font-pezula">
+                              E-Certificate
+                            </span>
+                            <span className="text-[11px] text-white/40 block">
+                              Enter your name as you want it printed on the certificate.
+                            </span>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={
+                                certNameInput ??
+                                myCertificate?.participantName ??
+                                userProfile?.userName ??
+                                ""
+                              }
+                              onChange={(e) => setCertNameInput(e.target.value)}
+                              placeholder="Name on certificate"
+                              maxLength={80}
+                              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70"
+                            />
+                            <button
+                              type="button"
+                              disabled={downloadingCert}
+                              onClick={handleDownloadCertificate}
+                              className="px-3.5 py-2 rounded-xl bg-[#9b1a1a] hover:bg-[#b52222] text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                            >
+                              {downloadingCert ? certStatusLabel : "Download PDF"}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </motion.div>
