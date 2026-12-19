@@ -904,41 +904,52 @@ export default function EventInterClubRegistrationPage() {
                         </div>
                       </div>
 
-                      {interclubRegistration?.hasAttended && (
-                        <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
-                          <div>
-                            <span className="text-xs font-semibold text-white/90 block uppercase tracking-wider font-pezula">
-                              E-Certificate
-                            </span>
-                            <span className="text-[11px] text-white/40 block">
-                              Enter your name as you want it printed on the certificate.
-                            </span>
+                      {interclubRegistration?.hasAttended && (() => {
+                        const canChangeName =
+                          myCertificate?.canChangeName ??
+                          (!myCertificate?.isCustomName &&
+                            (myCertificate?.nameChangeCount ?? 0) < 1 &&
+                            (myCertificate?.generationCount ?? 0) < 2);
+
+                        return (
+                          <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
+                            <div>
+                              <span className="text-xs font-semibold text-white/90 block uppercase tracking-wider font-pezula">
+                                E-Certificate
+                              </span>
+                              <span className="text-[11px] text-white/40 block">
+                                {canChangeName
+                                  ? "Enter your name as you want it printed on the certificate (can be edited once)."
+                                  : "Name locked (1-time edit limit reached). You can download your certificate anytime."}
+                              </span>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                disabled={!canChangeName || downloadingCert}
+                                value={
+                                  certNameInput ??
+                                  myCertificate?.participantName ??
+                                  userProfile?.userName ??
+                                  ""
+                                }
+                                onChange={(e) => setCertNameInput(e.target.value)}
+                                placeholder="Name on certificate"
+                                maxLength={80}
+                                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70 disabled:opacity-60 disabled:cursor-not-allowed"
+                              />
+                              <button
+                                type="button"
+                                disabled={downloadingCert}
+                                onClick={handleDownloadCertificate}
+                                className="px-3.5 py-2 rounded-xl bg-[#9b1a1a] hover:bg-[#b52222] text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                              >
+                                {downloadingCert ? certStatusLabel : "Download PDF"}
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              value={
-                                certNameInput ??
-                                myCertificate?.participantName ??
-                                userProfile?.userName ??
-                                ""
-                              }
-                              onChange={(e) => setCertNameInput(e.target.value)}
-                              placeholder="Name on certificate"
-                              maxLength={80}
-                              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70"
-                            />
-                            <button
-                              type="button"
-                              disabled={downloadingCert}
-                              onClick={handleDownloadCertificate}
-                              className="px-3.5 py-2 rounded-xl bg-[#9b1a1a] hover:bg-[#b52222] text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                            >
-                              {downloadingCert ? certStatusLabel : "Download PDF"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {isRegistrationOpen && (
                         <div className="px-4 sm:px-5 py-2.5 bg-black/40 border-t border-white/[0.06] flex items-center justify-between text-xs">

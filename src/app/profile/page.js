@@ -530,6 +530,11 @@ export default function ProfilePage() {
                   {certificates.map((cert) => {
                     const regKey = extractId(cert.registrationId);
                     const isBusy = downloadingRegId === regKey;
+                    const canChangeName =
+                      cert.canChangeName ??
+                      (!cert.isCustomName &&
+                        (cert.nameChangeCount ?? 0) < 1 &&
+                        (cert.generationCount ?? 0) < 2);
                     const sectionDisplay =
                       cert.section === "womens" || cert.section === "women"
                         ? "Women's"
@@ -547,10 +552,16 @@ export default function ProfilePage() {
                           <p className="text-xs text-white/45 uppercase tracking-wider mt-0.5">
                             {sectionDisplay} Section &bull; {cert.bracket} Bracket
                           </p>
+                          <p className="text-[11px] text-white/35 mt-1">
+                            {canChangeName
+                              ? "You can customize this name once."
+                              : "Name locked — ready to download."}
+                          </p>
                         </div>
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
                           <input
                             type="text"
+                            disabled={!canChangeName || isBusy}
                             value={certNameInputs[regKey] ?? ""}
                             onChange={(e) =>
                               setCertNameInputs((prev) => ({
@@ -560,7 +571,7 @@ export default function ProfilePage() {
                             }
                             placeholder="Name on certificate"
                             maxLength={80}
-                            className="w-full sm:w-56 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#c21818]/70"
+                            className="w-full sm:w-56 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#c21818]/70 disabled:opacity-60 disabled:cursor-not-allowed"
                           />
                           <button
                             type="button"

@@ -1111,6 +1111,11 @@ export default function EventSoloRegistrationPage() {
                           currentRegView.section === "women"
                             ? "Women's Section"
                             : `${currentRegView.section || "Open"} Section`;
+                        const canChangeName =
+                          currentCertificate?.canChangeName ??
+                          (!currentCertificate?.isCustomName &&
+                            (currentCertificate?.nameChangeCount ?? 0) < 1 &&
+                            (currentCertificate?.generationCount ?? 0) < 2);
 
                         return (
                           <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
@@ -1119,12 +1124,15 @@ export default function EventSoloRegistrationPage() {
                                 E-Certificate &bull; {sectionLabel}
                               </span>
                               <span className="text-[11px] text-white/40 block">
-                                Enter your name as you want it printed on the certificate.
+                                {canChangeName
+                                  ? "Enter your name as you want it printed on the certificate (can be edited once)."
+                                  : "Name locked (1-time edit limit reached). You can download your certificate anytime."}
                               </span>
                             </div>
                             <div className="flex flex-col sm:flex-row gap-2">
                               <input
                                 type="text"
+                                disabled={!canChangeName || downloadingCert}
                                 value={
                                   certNameInputs[activeRegId] ??
                                   currentCertificate?.participantName ??
@@ -1139,7 +1147,7 @@ export default function EventSoloRegistrationPage() {
                                 }
                                 placeholder="Name on certificate"
                                 maxLength={80}
-                                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70"
+                                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70 disabled:opacity-60 disabled:cursor-not-allowed"
                               />
                               <button
                                 type="button"
