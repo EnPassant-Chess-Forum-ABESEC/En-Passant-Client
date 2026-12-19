@@ -106,7 +106,8 @@ export default function ProfilePage() {
         const initialInputs = {};
         certRes.certificates.forEach((c) => {
           const regKey = String(c.registrationId);
-          initialInputs[regKey] = c.participantName || data?.user?.userName || "";
+          initialInputs[regKey] =
+            c.participantName || data?.user?.userName || "";
         });
         setCertNameInputs(initialInputs);
       }
@@ -559,8 +560,8 @@ export default function ProfilePage() {
               ) : (
                 <div className="pt-4 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <p className="text-sm text-white/50">
-                    No E-Certificates issued yet. Your participation certificates
-                    will appear here once attendance is verified.
+                    No E-Certificates issued yet. Your participation
+                    certificates will appear here if you have attented events.
                   </p>
                   <Link
                     href="/events"
