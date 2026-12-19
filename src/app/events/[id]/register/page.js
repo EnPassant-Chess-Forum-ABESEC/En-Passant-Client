@@ -18,7 +18,10 @@ import {
 } from "lucide-react";
 
 import { useApi } from "@/lib/api";
-import { requestAndDownloadCertificate } from "@/lib/certificates";
+import {
+  extractId,
+  requestAndDownloadCertificate,
+} from "@/lib/certificates";
 import SpecularButton from "@/components/SpecularButton";
 import {
   AlertDialog,
@@ -194,8 +197,8 @@ export default function EventSoloRegistrationPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
-  const [myCertificate, setMyCertificate] = useState(null);
-  const [certNameInput, setCertNameInput] = useState(null);
+  const [myCertificates, setMyCertificates] = useState([]);
+  const [certNameInputs, setCertNameInputs] = useState({});
   const [downloadingCert, setDownloadingCert] = useState(false);
   const [certStatusLabel, setCertStatusLabel] = useState("Preparing...");
 
@@ -372,17 +375,23 @@ export default function EventSoloRegistrationPage() {
       if (!isSignedIn || !authLoaded || !event?._id) return;
       try {
         const res = await fetchApi(`/certificates/my?eventId=${event._id}`);
-        if (res?.success && res.certificates?.length > 0) {
-          const found = res.certificates[0];
-          setMyCertificate(found);
-          setCertNameInput((prev) =>
-            prev !== null ? prev : (found.participantName ?? null),
-          );
+        if (res?.success && Array.isArray(res.certificates)) {
+          setMyCertificates(res.certificates);
+          setCertNameInputs((prev) => {
+            const next = { ...prev };
+            res.certificates.forEach((c) => {
+              const key = extractId(c.registrationId);
+              if (key && next[key] === undefined && c.participantName) {
+                next[key] = c.participantName;
+              }
+            });
+            return next;
+          });
         } else {
-          setMyCertificate(null);
+          setMyCertificates([]);
         }
       } catch {
-        setMyCertificate(null);
+        setMyCertificates([]);
       }
     }
 
@@ -483,6 +492,18 @@ export default function EventSoloRegistrationPage() {
   }, [allRegistrations, selectedSectionName, myRegistration]);
 
   const currentRegView = activeSectionRegistration;
+
+  const currentCertificate = useMemo(() => {
+    if (!myCertificates.length) return null;
+    const activeRegId = extractId(currentRegView?._id);
+    if (activeRegId) {
+      const match = myCertificates.find(
+        (c) => extractId(c.registrationId) === activeRegId,
+      );
+      if (match) return match;
+    }
+    return myCertificates[0];
+  }, [myCertificates, currentRegView]);
 
   useEffect(() => {
     if (!isDraftLoadedRef.current || typeof window === "undefined") return;
@@ -742,10 +763,15 @@ export default function EventSoloRegistrationPage() {
   };
 
   const handleDownloadCertificate = async () => {
-    const regId = currentRegView?._id || myCertificate?.registrationId;
+    const regId = extractId(
+      currentRegView?._id || currentCertificate?.registrationId,
+    );
     if (!regId) return;
     const chosenName =
-      certNameInput ?? myCertificate?.participantName ?? userProfile?.userName ?? "";
+      certNameInputs[regId] ??
+      currentCertificate?.participantName ??
+      userProfile?.userName ??
+      "";
 
     try {
       setDownloadingCert(true);
@@ -757,9 +783,27 @@ export default function EventSoloRegistrationPage() {
         onStatusChange: (label) => setCertStatusLabel(label),
       });
       if (updated) {
-        setMyCertificate((prev) => ({ ...prev, ...updated }));
+        setMyCertificates((prev) => {
+          const exists = prev.some(
+            (c) => extractId(c.registrationId) === regId,
+          );
+          if (!exists) return [...prev, { ...updated, registrationId: regId }];
+          return prev.map((c) =>
+            extractId(c.registrationId) === regId
+              ? {
+                  ...c,
+                  ...updated,
+                  registrationId: regId,
+                  eventId: c.eventId || updated.eventId,
+                }
+              : c,
+          );
+        });
         if (updated.participantName) {
-          setCertNameInput(updated.participantName);
+          setCertNameInputs((prev) => ({
+            ...prev,
+            [regId]: updated.participantName,
+          }));
         }
       }
     } catch (err) {
@@ -844,14 +888,14 @@ export default function EventSoloRegistrationPage() {
                 <div className="flex flex-wrap items-center gap-2 mb-2">
                   {availableSections.map((sec) => {
                     const isSelected = selectedSectionName === sec.name;
+                    const normSec = (s) => {
+                      const lower = (s || "").toLowerCase().trim();
+                      return lower === "women" ? "womens" : lower;
+                    };
                     const isSecRegistered = allRegistrations.some(
-                      (r) =>
-                        r.section?.toLowerCase().trim() ===
-                        sec.name?.toLowerCase().trim(),
+                      (r) => normSec(r.section) === normSec(sec.name),
                     );
-                    const isWomens =
-                      sec.name?.toLowerCase() === "womens" ||
-                      sec.name?.toLowerCase() === "women";
+                    const isWomens = normSec(sec.name) === "womens";
                     const isSecDisabled =
                       (gender === "male" && isWomens) ||
                       (!isSecRegistered && allRegistrations.length > 0);
@@ -1057,41 +1101,58 @@ export default function EventSoloRegistrationPage() {
                         </div>
                       )}
 
-                      {currentRegView?.hasAttended && (
-                        <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
-                          <div>
-                            <span className="text-xs font-semibold text-white/90 block uppercase tracking-wider font-pezula">
-                              E-Certificate
-                            </span>
-                            <span className="text-[11px] text-white/40 block">
-                              Enter your name as you want it printed on the certificate.
-                            </span>
+                      {currentRegView?.hasAttended && (() => {
+                        const activeRegId = extractId(
+                          currentRegView?._id ||
+                            currentCertificate?.registrationId,
+                        );
+                        const sectionLabel =
+                          currentRegView.section === "womens" ||
+                          currentRegView.section === "women"
+                            ? "Women's Section"
+                            : `${currentRegView.section || "Open"} Section`;
+
+                        return (
+                          <div className="px-4 sm:px-5 py-3.5 border-t border-white/[0.06] bg-white/[0.02] space-y-2.5">
+                            <div>
+                              <span className="text-xs font-semibold text-white/90 block uppercase tracking-wider font-pezula">
+                                E-Certificate &bull; {sectionLabel}
+                              </span>
+                              <span className="text-[11px] text-white/40 block">
+                                Enter your name as you want it printed on the certificate.
+                              </span>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={
+                                  certNameInputs[activeRegId] ??
+                                  currentCertificate?.participantName ??
+                                  userProfile?.userName ??
+                                  ""
+                                }
+                                onChange={(e) =>
+                                  setCertNameInputs((prev) => ({
+                                    ...prev,
+                                    [activeRegId]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Name on certificate"
+                                maxLength={80}
+                                className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70"
+                              />
+                              <button
+                                type="button"
+                                disabled={downloadingCert}
+                                onClick={handleDownloadCertificate}
+                                className="px-3.5 py-2 rounded-xl bg-[#9b1a1a] hover:bg-[#b52222] text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                              >
+                                {downloadingCert ? certStatusLabel : "Download PDF"}
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              type="text"
-                              value={
-                                certNameInput ??
-                                myCertificate?.participantName ??
-                                userProfile?.userName ??
-                                ""
-                              }
-                              onChange={(e) => setCertNameInput(e.target.value)}
-                              placeholder="Name on certificate"
-                              maxLength={80}
-                              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-[#9b1a1a]/70"
-                            />
-                            <button
-                              type="button"
-                              disabled={downloadingCert}
-                              onClick={handleDownloadCertificate}
-                              className="px-3.5 py-2 rounded-xl bg-[#9b1a1a] hover:bg-[#b52222] text-white text-xs font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                            >
-                              {downloadingCert ? certStatusLabel : "Download PDF"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </motion.div>
                   ) : !isRegistrationOpen ? (
                     <motion.div

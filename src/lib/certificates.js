@@ -1,5 +1,11 @@
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function extractId(value) {
+  if (!value) return "";
+  if (typeof value === "object") return String(value._id || "");
+  return String(value);
+}
+
 export function triggerSignedUrlDownload(url, fileName = "certificate.pdf") {
   const link = document.createElement("a");
   link.href = url;
@@ -12,7 +18,8 @@ export function triggerSignedUrlDownload(url, fileName = "certificate.pdf") {
 }
 
 export async function downloadParticipantCertificate(fetchApi, certOrRegId) {
-  const res = await fetchApi(`/certificates/${certOrRegId}/download`);
+  const resolvedId = extractId(certOrRegId);
+  const res = await fetchApi(`/certificates/${resolvedId}/download`);
   if (!res?.success || !res.url) {
     throw new Error(res?.message || "Certificate is not available yet.");
   }
@@ -27,6 +34,11 @@ export async function requestAndDownloadCertificate({
   name,
   onStatusChange,
 }) {
+  const targetRegId = extractId(registrationId);
+  if (!targetRegId) {
+    throw new Error("Invalid registration ID.");
+  }
+
   const cleanName = String(name || "")
     .trim()
     .replace(/\s+/g, " ");
@@ -36,22 +48,27 @@ export async function requestAndDownloadCertificate({
 
   const res = await fetchApi("/certificates/request", {
     method: "POST",
-    body: { registrationId, name: cleanName },
+    body: { registrationId: targetRegId, name: cleanName },
   });
 
   if (res?.status === "generated" && res.url) {
     triggerSignedUrlDownload(res.url, res.fileName || "certificate.pdf");
-    return res.certificate;
+    return res.certificate
+      ? {
+          ...res.certificate,
+          registrationId:
+            extractId(res.certificate.registrationId) || targetRegId,
+        }
+      : res.certificate;
   }
 
   onStatusChange?.("Generating...");
 
-  const targetRegId = String(registrationId);
   for (let attempt = 0; attempt < 25; attempt++) {
-    await sleep(1500);
+    await sleep(attempt === 0 ? 800 : 1500);
     const listRes = await fetchApi("/certificates/my");
     const match = listRes?.certificates?.find(
-      (c) => String(c.registrationId) === targetRegId,
+      (c) => extractId(c.registrationId) === targetRegId,
     );
 
     if (match?.status === "failed") {
@@ -66,7 +83,10 @@ export async function requestAndDownloadCertificate({
       match.participantName === cleanName
     ) {
       await downloadParticipantCertificate(fetchApi, match._id);
-      return match;
+      return {
+        ...match,
+        registrationId: extractId(match.registrationId) || targetRegId,
+      };
     }
   }
 

@@ -21,7 +21,10 @@ import {
 } from "lucide-react";
 
 import { useApi } from "@/lib/api";
-import { requestAndDownloadCertificate } from "@/lib/certificates";
+import {
+  extractId,
+  requestAndDownloadCertificate,
+} from "@/lib/certificates";
 import SpecularButton from "@/components/SpecularButton";
 import {
   AlertDialog,
@@ -638,7 +641,9 @@ export default function EventInterClubRegistrationPage() {
   };
 
   const handleDownloadCertificate = async () => {
-    const regId = interclubRegistration?._id || myCertificate?.registrationId;
+    const regId = extractId(
+      interclubRegistration?._id || myCertificate?.registrationId,
+    );
     if (!regId) return;
     const chosenName =
       certNameInput ?? myCertificate?.participantName ?? userProfile?.userName ?? "";
@@ -653,7 +658,12 @@ export default function EventInterClubRegistrationPage() {
         onStatusChange: (label) => setCertStatusLabel(label),
       });
       if (updated) {
-        setMyCertificate((prev) => ({ ...prev, ...updated }));
+        setMyCertificate((prev) => ({
+          ...prev,
+          ...updated,
+          registrationId: regId,
+          eventId: prev?.eventId || updated.eventId,
+        }));
         if (updated.participantName) {
           setCertNameInput(updated.participantName);
         }

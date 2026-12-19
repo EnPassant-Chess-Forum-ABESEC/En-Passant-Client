@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useApi } from "@/lib/api";
-import { requestAndDownloadCertificate } from "@/lib/certificates";
+import {
+  extractId,
+  requestAndDownloadCertificate,
+} from "@/lib/certificates";
 import { UserProfile, useUser } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
@@ -105,7 +108,7 @@ export default function ProfilePage() {
         setCertificates(certRes.certificates);
         const initialInputs = {};
         certRes.certificates.forEach((c) => {
-          const regKey = String(c.registrationId);
+          const regKey = extractId(c.registrationId);
           initialInputs[regKey] =
             c.participantName || data?.user?.userName || "";
         });
@@ -119,7 +122,7 @@ export default function ProfilePage() {
   };
 
   const handleDownloadCertificate = async (cert) => {
-    const regKey = String(cert.registrationId);
+    const regKey = extractId(cert.registrationId);
     const chosenName = certNameInputs[regKey] ?? cert.participantName ?? "";
 
     try {
@@ -136,11 +139,22 @@ export default function ProfilePage() {
       if (updatedCert) {
         setCertificates((prev) =>
           prev.map((item) =>
-            String(item.registrationId) === regKey
-              ? { ...item, ...updatedCert }
+            extractId(item.registrationId) === regKey
+              ? {
+                  ...item,
+                  ...updatedCert,
+                  registrationId: regKey,
+                  eventId: item.eventId || updatedCert.eventId,
+                }
               : item,
           ),
         );
+        if (updatedCert.participantName) {
+          setCertNameInputs((prev) => ({
+            ...prev,
+            [regKey]: updatedCert.participantName,
+          }));
+        }
       }
     } catch (err) {
       toast.error(err.message || "Failed to download certificate");
@@ -514,8 +528,12 @@ export default function ProfilePage() {
               {certificates.length > 0 ? (
                 <div className="divide-y divide-white/5 border-t border-white/5">
                   {certificates.map((cert) => {
-                    const regKey = String(cert.registrationId);
+                    const regKey = extractId(cert.registrationId);
                     const isBusy = downloadingRegId === regKey;
+                    const sectionDisplay =
+                      cert.section === "womens" || cert.section === "women"
+                        ? "Women's"
+                        : cert.section;
 
                     return (
                       <div
@@ -527,7 +545,7 @@ export default function ProfilePage() {
                             {cert.eventId?.title || "En-Passant Event"}
                           </p>
                           <p className="text-xs text-white/45 uppercase tracking-wider mt-0.5">
-                            {cert.section} Section &bull; {cert.bracket} Bracket
+                            {sectionDisplay} Section &bull; {cert.bracket} Bracket
                           </p>
                         </div>
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
@@ -546,7 +564,7 @@ export default function ProfilePage() {
                           />
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={Boolean(downloadingRegId)}
                             onClick={() => handleDownloadCertificate(cert)}
                             className="px-4 py-2 text-xs font-semibold uppercase tracking-wider bg-[#c21818]/90 hover:bg-[#c21818] text-white rounded-lg transition-colors disabled:opacity-50 cursor-pointer shrink-0 whitespace-nowrap"
                           >
